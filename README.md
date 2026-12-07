@@ -1,310 +1,95 @@
-# 🧩 Microservices – Part 1
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.svg">
+    <img src=".github/assets/banner-dark.svg" width="100%" alt="Microservices Part 1: a request travels from the client through the gateway and orders to inventory.">
+  </picture>
+</p>
 
-A beginner-friendly implementation of **Microservices Architecture** using Spring Boot. This project demonstrates service discovery, inter-service communication, and fault tolerance patterns.
+A small e-commerce backend split into microservices with Spring Cloud. An API gateway checks JWTs, a config server supplies each service's settings from a Git repository, Eureka handles discovery, and an order service calls an inventory service with a circuit breaker and a rate limiter.
 
----
+![Java](https://img.shields.io/badge/Java-21-3A1020?logo=openjdk&logoColor=5CE1E6)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.6-3A1020?logo=springboot&logoColor=5CE1E6)
+![Spring Cloud](https://img.shields.io/badge/Spring_Cloud-Gateway_Config_Eureka-3A1020?logo=spring&logoColor=FFD6A5)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-3A1020?logo=postgresql&logoColor=FFD6A5)
+![Zipkin](https://img.shields.io/badge/Zipkin-tracing-3A1020?logoColor=FFD6A5)
 
-## 🛠️ Tech Stack
+## Architecture
 
-| Technology | Purpose | Why We Use It |
-|------------|---------|---------------|
-| **Java 17** | Programming Language | Modern, stable, enterprise-ready |
-| **Spring Boot** | Framework | Simplifies microservice development |
-| **Eureka Server** | Service Discovery | Services can find each other automatically |
-| **Eureka Client** | Service Registration | Each service registers with Eureka |
-| **OpenFeign** | HTTP Client | Easy way to call other services |
-| **RestTemplate** | HTTP Client | Traditional way to make HTTP calls |
-| **Resilience4J** | Fault Tolerance | Protects services from failures |
-| **Maven** | Build Tool | Manages dependencies and builds project |
+```mermaid
+flowchart LR
+    C["Client"] -->|"/orders/**, /inventory/**"| GW["api-gateway :8080<br/>JWT filter, logging filters"]
+    GW -->|lb://ORDER-SERVICE| OS["order-service :6969<br/>context /orders"]
+    GW -->|lb://inventory-service| IS["inventory-service :6968<br/>context /inventory"]
+    OS -->|"OpenFeign<br/>circuit breaker + rate limiter"| IS
+    IS -.->|"OpenFeign"| OS
+    OS --- ODB[("orderService<br/>PostgreSQL")]
+    IS --- IDB[("inventoryService<br/>PostgreSQL")]
 
----
-
-## 🎯 Key Points of Tech Stack
-
-### 🔍 **Service Discovery (Eureka)**
-- **What**: A registry where all services register themselves
-- **Why**: Services can find each other without hardcoding IP addresses
-- **How**: Services register on startup and send heartbeats
-
-### ⚖️ **Load Balancing**
-- **What**: Distributes requests across multiple service instances
-- **Why**: Better performance and fault tolerance
-- **How**: Eureka Client automatically balances load
-
-### 🌐 **Inter-Service Communication**
-- **OpenFeign**: Declarative HTTP client (easier to use)
-- **RestTemplate**: Programmatic HTTP client (more control)
-
-### 🛡️ **Fault Tolerance (Resilience4J)**
-- **Circuit Breaker**: Stops calling failing services
-- **Rate Limiter**: Controls request rate to prevent overload
-- **Retry**: Automatically retries failed requests
-
----
-
-## 📁 Folder Structure
-
-```
-MicroServices_Part-1/
-│
-├── eureka-server/                    # Service Registry (Port: 8761)
-│   ├── src/main/java/
-│   │   └── EurekaServerApplication.java    # Main class with @EnableEurekaServer
-│   ├── src/main/resources/
-│   │   └── application.yml               # Eureka server configuration
-│   └── pom.xml                          # Dependencies for Eureka Server
-│
-├── user-service/                     # Manages Users (Port: 8081)
-│   ├── src/main/java/
-│   │   ├── controller/
-│   │   │   └── UserController.java        # REST endpoints for users
-│   │   ├── service/
-│   │   │   └── UserService.java          # Business logic
-│   │   ├── model/
-│   │   │   └── User.java                 # User entity
-│   │   └── UserServiceApplication.java   # Main class with @EnableEurekaClient
-│   ├── src/main/resources/
-│   │   └── application.yml               # Service config + Eureka client
-│   └── pom.xml                          # Dependencies
-│
-├── order-service/                    # Manages Orders (Port: 8082)
-│   ├── src/main/java/
-│   │   ├── controller/
-│   │   │   └── OrderController.java       # REST endpoints for orders
-│   │   ├── service/
-│   │   │   └── OrderService.java         # Business logic
-│   │   ├── feign/
-│   │   │   └── UserServiceClient.java    # Feign client to call User Service
-│   │   ├── model/
-│   │   │   └── Order.java                # Order entity
-│   │   └── OrderServiceApplication.java  # Main class
-│   ├── src/main/resources/
-│   │   └── application.yml               # Config with Resilience4J settings
-│   └── pom.xml
-│
-├── product-service/                  # Manages Products (Port: 8083)
-│   ├── src/main/java/
-│   │   ├── controller/
-│   │   │   └── ProductController.java     # REST endpoints for products
-│   │   ├── service/
-│   │   │   └── ProductService.java       # Business logic with RestTemplate
-│   │   ├── config/
-│   │   │   └── RestTemplateConfig.java   # RestTemplate configuration
-│   │   ├── model/
-│   │   │   └── Product.java              # Product entity
-│   │   └── ProductServiceApplication.java
-│   └── pom.xml
-│
-├── notification-service/             # Sends Notifications (Port: 8084)
-│   ├── src/main/java/
-│   │   ├── controller/
-│   │   │   └── NotificationController.java
-│   │   ├── service/
-│   │   │   └── NotificationService.java
-│   │   └── NotificationServiceApplication.java
-│   └── pom.xml
-│
-└── README.md                        # This file
+    CFG["config-server :8888<br/>reads a Git config repo"] -.->|settings at start-up, refresh at runtime| GW
+    CFG -.-> OS
+    CFG -.-> IS
+    EU["discovery-service :8761<br/>Eureka"] -.- GW
+    EU -.- OS
+    EU -.- IS
+    Z["Zipkin :9411"] -.- OS
 ```
 
----
+Solid arrows are requests. Dotted arrows are configuration, registration and tracing.
 
-## 🚀 How to Run
+## Services
 
-### ⚠️ **Important: Start services in this exact order!**
+| Service | Port | What it does |
+|---|---|---|
+| `discovery-service` | 8761 | Eureka server |
+| `config-server` | 8888 | Spring Cloud Config server backed by a Git repository |
+| `api-gateway` | 8080 | Routes `/orders/**` and `/inventory/**`, validates JWTs, logs requests |
+| `order-service` | 6969 | Orders under `/orders/core`: `GET /helloOrders`, `POST /create-order`, `GET /`, `GET /{id}` |
+| `inventory-service` | 6968 | Products under `/inventory/products`: `GET /`, `GET /{id}`, `GET /fetchOrder`, `PUT /reduce-stocks` |
 
-### **Step 1: Start Eureka Server First**
+## What it demonstrates
+
+- **Gateway filters.** A custom `Authentication` filter reads the `Authorization` header and validates the JWT. `GlobalLoggingFilter` logs every request and `LoggingOrdersFilter` logs order routes.
+- **Centralised config.** Each service imports its settings from the config server (`spring.config.import`). Beans marked `@RefreshScope` pick up changed values without a restart.
+- **Fault tolerance.** `order-service` calls inventory through OpenFeign and wraps the call in a Resilience4j circuit breaker (`inventoryCircuitBreaker`) and rate limiter (`inventoryRateLimiter`), with a fallback method. A retry (`inventoryRetry`) is configured but commented out.
+- **Tracing.** The gateway, order and inventory services use Micrometer tracing with the Zipkin reporter, sampled at 100% (set in the shared config).
+- **Database per service.** Order and inventory each use their own PostgreSQL database.
+
+## Run it locally
+
+You need JDK 21, PostgreSQL, a Zipkin server (optional) and access to the Git config repository.
+
+1. The config server reads its settings from the Git repository named in `config-server/src/main/resources/application.yml`. That repository holds one file per service (`api-gateway.yml`, `order-service.properties`, `inventory-service.properties` and a shared `application.yml`). Provide your own repository, then set the `USERNAME` and password variables that the file references.
+2. Create the PostgreSQL databases `orderService` and `inventoryService`.
+3. Start the services in this order, each in its own terminal:
+
 ```bash
-# Navigate to eureka-server directory
-cd eureka-server
-
-# Start Eureka Server
-mvn spring-boot:run
-
-# Wait until you see: "Started EurekaServerApplication"
-# Verify: Open http://localhost:8761 in browser
+cd discovery-service  && ./mvnw spring-boot:run   # 1. Eureka on :8761
+cd config-server      && ./mvnw spring-boot:run   # 2. Config on :8888
+cd inventory-service  && ./mvnw spring-boot:run   # 3
+cd order-service      && ./mvnw spring-boot:run   # 4
+cd api-gateway        && ./mvnw spring-boot:run   # 5
 ```
 
-### **Step 2: Start All Other Services**
-Open **4 separate terminals** and run each service:
+Open <http://localhost:8761> to see the registered services.
 
-**Terminal 1 - User Service:**
-```bash
-cd user-service
-mvn spring-boot:run
+## Known issues
+
+- The config server's own Eureka client points at port `8766`, while the discovery service runs on `8761`. Change one of them if you want the config server to register.
+- The gateway route for orders lists an `Authorization` filter with allowed roles. Only the `Authentication` filter is implemented in this repository.
+- The services use different Spring Cloud versions (2025.0.0 for gateway, config and discovery; 2023.0.3 for order and inventory).
+
+## Project structure
+
+```
+api-gateway/        Spring Cloud Gateway, JWT service, custom filters
+config-server/      Config server
+discovery-service/  Eureka server
+order-service/      orders, Feign client, Resilience4j
+inventory-service/  products and stock
 ```
 
-**Terminal 2 - Order Service:**
-```bash
-cd order-service
-mvn spring-boot:run
-```
+## Author
 
-**Terminal 3 - Product Service:**
-```bash
-cd product-service
-mvn spring-boot:run
-```
-
-**Terminal 4 - Notification Service:**
-```bash
-cd notification-service
-mvn spring-boot:run
-```
-
-### **Step 3: Verify Everything is Running**
-
-1. **Check Eureka Dashboard**: http://localhost:8761
-   - You should see 4 services registered
-
-2. **Test Services**:
-   ```bash
-   # Test User Service
-   curl http://localhost:8081/api/users
-   
-   # Test Order Service (calls User Service via Feign)
-   curl http://localhost:8082/api/orders
-   
-   # Test Product Service
-   curl http://localhost:8083/api/products
-   
-   # Test Notification Service
-   curl http://localhost:8084/api/notifications
-   ```
-
----
-
-## 🧪 Simple Testing
-
-### **Create a User**
-```bash
-curl -X POST http://localhost:8081/api/users \
-  -H "Content-Type: application/json" \
-  -d '{"name":"John Doe","email":"john@example.com"}'
-```
-
-### **Create an Order (calls User Service)**
-```bash
-curl -X POST http://localhost:8082/api/orders \
-  -H "Content-Type: application/json" \
-  -d '{"userId":1,"productName":"Laptop","quantity":1}'
-```
-
-### **Test Circuit Breaker**
-```bash
-# Make multiple rapid calls to see circuit breaker in action
-for i in {1..10}; do
-  curl http://localhost:8082/api/orders/test-circuit-breaker
-done
-```
-
----
-
-## 🎯 What Each Service Does
-
-| Service | Port | Purpose | Key Features |
-|---------|------|---------|-------------|
-| **Eureka Server** | 8761 | Service Registry | - Tracks all services<br/>- Provides service discovery<br/>- Shows dashboard |
-| **User Service** | 8081 | User Management | - CRUD operations for users<br/>- Registers with Eureka |
-| **Order Service** | 8082 | Order Processing | - CRUD operations for orders<br/>- Uses Feign to call User Service<br/>- Has Circuit Breaker |
-| **Product Service** | 8083 | Product Catalog | - CRUD operations for products<br/>- Uses RestTemplate<br/>- Has Rate Limiter |
-| **Notification Service** | 8084 | Send Notifications | - Sends email/SMS notifications<br/>- Simple service example |
-
----
-
-## 🔧 Key Configuration Files
-
-### **Eureka Server (application.yml)**
-```yaml
-server:
-  port: 8761
-
-eureka:
-  client:
-    register-with-eureka: false    # Don't register itself
-    fetch-registry: false          # Don't fetch registry
-  server:
-    enable-self-preservation: false
-```
-
-### **Microservice (application.yml)**
-```yaml
-server:
-  port: 8081
-
-spring:
-  application:
-    name: user-service            # Service name in Eureka
-
-eureka:
-  client:
-    service-url:
-      defaultZone: http://localhost:8761/eureka    # Eureka server URL
-```
-
-### **Resilience4J (application.yml)**
-```yaml
-resilience4j:
-  circuitbreaker:
-    instances:
-      userService:
-        failure-rate-threshold: 50        # Open circuit at 50% failure
-        wait-duration-in-open-state: 30s  # Wait 30s before trying again
-        
-  ratelimiter:
-    instances:
-      userService:
-        limit-for-period: 10              # Allow 10 requests
-        limit-refresh-period: 1s          # Per 1 second
-```
-
----
-
-## 🚨 Common Issues & Solutions
-
-### **Issue 1: Service not registering with Eureka**
-**Solution**: Make sure Eureka Server is running first, then start other services
-
-### **Issue 2: "Connection refused" errors**
-**Solution**: Check if services are running on correct ports:
-- Eureka: 8761
-- User: 8081  
-- Order: 8082
-- Product: 8083
-- Notification: 8084
-
-### **Issue 3: Feign client not working**
-**Solution**: Ensure the target service name matches exactly in Eureka registry
-
-### **Issue 4: Port already in use**
-**Solution**: Kill existing processes:
-```bash
-# Kill process on port 8081
-lsof -ti:8081 | xargs kill -9
-```
-
----
-
-## 📚 What You'll Learn
-
-- ✅ How microservices communicate with each other
-- ✅ Service discovery and registration
-- ✅ Load balancing between service instances  
-- ✅ Handling failures with Circuit Breaker pattern
-- ✅ Rate limiting to protect services
-- ✅ Difference between Feign and RestTemplate
-- ✅ Basic resilience patterns
-
----
-
-## 🔗 Useful URLs
-
-- **Eureka Dashboard**: http://localhost:8761
-- **User Service**: http://localhost:8081/api/users
-- **Order Service**: http://localhost:8082/api/orders  
-- **Product Service**: http://localhost:8083/api/products
-- **Notification Service**: http://localhost:8084/api/notifications
-
----
-
-**🎯 Perfect for beginners who want to understand microservices step by step!**
+**Shaik Nayeem Basha**, Associate Software Engineer.
+[GitHub](https://github.com/Nayeemshaik29) · [LinkedIn](https://www.linkedin.com/in/Nayeemshaik29)
